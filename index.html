@@ -394,24 +394,77 @@ function toast(msg) {
 // ---------- API (Apps Script web app, URL di config.js) ----------
 const TOKEN_KEY = 'duitku_token';
 const getToken = () => { try { return localStorage.getItem(TOKEN_KEY) || ''; } catch (e) { return ''; } };
+// api(): panggil Apps Script tanpa toast. Error dari server ditandai e.server (beda sama gagal jaringan).
+async function api(fn, args) {
+  let r, j;
+  try {
+    r = await fetch(API_URL, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
+      body: JSON.stringify({token: getToken(), fn, args})});
+  } catch (e) { throw new Error('Gak ada koneksi'); }
+  try { j = await r.json(); } catch (e) { throw new Error('Respon API bukan JSON, cek URL & akses deployment'); }
+  if (!j.ok) {
+    const err = new Error(j.error === 'unauthorized' ? 'Token salah' : j.error); err.server = true;
+    if (j.error === 'unauthorized') { err.auth = true; askToken('Token salah, coba lagi.'); }
+    throw err;
+  }
+  return j.data;
+}
 async function call(fn, ...args) {
   $('bar').classList.add('on');
-  try {
-    const r = await fetch(API_URL, {method: 'POST', headers: {'Content-Type': 'text/plain;charset=utf-8'},
-      body: JSON.stringify({token: getToken(), fn, args})});
-    let j;
-    try { j = await r.json(); } catch (e) { throw new Error('Respon API bukan JSON, cek URL & akses deployment'); }
-    if (!j.ok) {
-      if (j.error === 'unauthorized') { askToken('Token salah, coba lagi.'); throw new Error('Token salah'); }
-      throw new Error(j.error);
-    }
-    return j.data;
-  } catch (e) {
-    toast('⚠️ ' + e.message); throw e;
-  } finally {
-    $('bar').classList.remove('on');
-  }
+  try { return await api(fn, args); }
+  catch (e) { toast('⚠️ ' + e.message); throw e; }
+  finally { if (!queue.length) $('bar').classList.remove('on'); }
 }
+
+// ---------- langsung tampil: data terakhir disimpen di HP, perubahan diantriin & dikirim di belakang ----------
+const CACHE_KEY = 'duitku_cache', QUEUE_KEY = 'duitku_queue';
+const lsJSON = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) || d; } catch (e) { return d; } };
+let queue = lsJSON(QUEUE_KEY, []);
+const saveQueue = () => store(QUEUE_KEY, JSON.stringify(queue));
+const newId = () => (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '-' + Math.random().toString(16).slice(2));
+// terapin satu perubahan ke data lokal, persis kayak yang bakal dilakuin server
+function applyOp(data, op) {
+  const a = op.args;
+  if (op.fn === 'saveTransaction') {
+    const t = a[0], tr = t.type === 'transfer', i = data.transactions.findIndex(x => x.id === t.id);
+    const row = {id: t.id, date: String(t.date), type: t.type, amount: Number(t.amount), account: t.account,
+      to_account: tr ? t.to_account : '', category: tr ? '' : t.category, note: t.note || '',
+      created_at: t.created_at, subcategory: tr ? '' : (t.subcategory || ''), source: i >= 0 ? data.transactions[i].source : ''};
+    if (i >= 0) data.transactions[i] = row; else data.transactions.push(row);
+  } else if (op.fn === 'deleteTransaction') data.transactions = data.transactions.filter(x => x.id !== a[0]);
+  else if (op.fn === 'addAccount') { if (!data.accounts.some(x => x.name === a[0])) data.accounts.push({name: a[0], initial_balance: a[1]}); }
+  else if (op.fn === 'addCategory') data.categories.push({name: a[0], type: a[1], icon: a[2] || '🏷️', parent: a[3] || ''});
+  return data;
+}
+const withQueue = data => queue.reduce(applyOp, data);
+function setServerData(data) { store(CACHE_KEY, JSON.stringify(data)); D = withQueue(data); }
+function enqueue(fn, ...args) {
+  const op = {fn, args};
+  queue.push(op); saveQueue();
+  D = applyOp(D, op); render(); refreshAccSheet();
+  processQueue();
+}
+let qBusy = false;
+async function processQueue() {
+  if (qBusy || !queue.length || !getToken()) return;
+  qBusy = true; $('bar').classList.add('on');
+  try {
+    while (queue.length) {
+      try {
+        const res = await api(queue[0].fn, queue[0].args);
+        queue.shift(); saveQueue();
+        if (!queue.length) { setServerData(res); render(); refreshAccSheet(); }
+      } catch (e) {
+        if (e.auth) break;
+        if (e.server) { queue.shift(); saveQueue(); toast('⚠️ Gagal simpan: ' + e.message); load(); continue; }
+        toast('⚠️ Belum kesimpen, nanti dikirim ulang'); break;
+      }
+    }
+  } finally { qBusy = false; if (!queue.length) $('bar').classList.remove('on'); }
+}
+window.addEventListener('online', processQueue);
+setInterval(processQueue, 30000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) processQueue(); });
 function askToken(msg) {
   try { localStorage.removeItem(TOKEN_KEY); } catch (e) {}
   $('lk_msg').textContent = msg || 'Masukin token API buat buka data lo.';
@@ -431,11 +484,17 @@ function submitToken() {
 }
 $('lk_tok').onkeydown = e => { if (e.key === 'Enter') submitToken(); };
 async function load() {
+  const cached = lsJSON(CACHE_KEY, null);
+  if (!booted && cached) { D = withQueue(cached); render(); booted = true; }
   try {
-    D = await call('getData'); render(); booted = true;
+    setServerData(await (booted ? api('getData', []) : call('getData'))); render(); refreshAccSheet(); booted = true;
     if (offerBio) { offerBio = false; maybeOfferBio(); }
+    processQueue();
   }
-  catch (e) { $('view').innerHTML = emptyState('⚠️', 'Gagal ambil data', esc(e.message || e), '<button class="pbtn" onclick="load()">Coba lagi</button>'); }
+  catch (e) {
+    if (booted) { if (!e.auth) toast('⚠️ Offline, nampilin data terakhir'); }
+    else $('view').innerHTML = emptyState('⚠️', 'Gagal ambil data', esc(e.message || e), '<button class="pbtn" onclick="load()">Coba lagi</button>');
+  }
 }
 
 // ---------- kunci sidik jari (WebAuthn, dicek di HP aja) ----------
@@ -918,13 +977,17 @@ async function save() {
   if (!facc) return toast('Pilih akunnya dulu');
   if (ftype === 'transfer' && facc === fto) return toast('Akun asal & tujuan gak boleh sama');
   if (!editing) { setLastDate(fdate); if (!accReturn) { lastAcc = facc; store('duitku_lastAcc', facc); } }
+  t.id = editing?.id || newId();
+  t.created_at = new Date().toISOString();
+  const wasEditing = !!editing;
   closeSheet('ov');
-  D = await call('saveTransaction', t); render(); refreshAccSheet(); toast(editing ? 'Perubahan disimpan ✓' : 'Tersimpan ✓');
+  enqueue('saveTransaction', t); toast(wasEditing ? 'Perubahan disimpan ✓' : 'Tersimpan ✓');
 }
 async function del() {
   if (!editing || !confirm('Hapus transaksi ini?')) return;
+  const id = editing.id;
   closeSheet('ov');
-  D = await call('deleteTransaction', editing.id); render(); refreshAccSheet(); toast('Transaksi dihapus');
+  enqueue('deleteTransaction', id); toast('Transaksi dihapus');
 }
 
 function newAcc() {
@@ -939,7 +1002,7 @@ async function saveAcc() {
   const n = $('m_name').value.trim(); if (!n) return toast('Namanya diisi dulu');
   if (D.accounts.some(a => a.name === n)) return toast('Nama akun udah ada');
   closeSheet('ov2');
-  D = await call('addAccount', n, Number($('m_bal').value.replace(/\D/g, '')) || 0); render(); toast('Akun ditambah ✓');
+  enqueue('addAccount', n, Number($('m_bal').value.replace(/\D/g, '')) || 0); toast('Akun ditambah ✓');
 }
 
 let mType = 'expense', mEmo = '🏷️', mParent = '';
@@ -966,7 +1029,7 @@ async function saveCat() {
   if (D.categories.some(c => c.name === n && c.type === mType && (c.parent || '') === mParent)) return toast('Udah ada');
   closeSheet('ov2');
   const parent = mParent, type = mType;
-  D = await call('addCategory', n, type, mEmo, parent); render();
+  enqueue('addCategory', n, type, mEmo, parent);
   if ($('ov').classList.contains('show') && type === ftype) {
     if (parent) { fcat = parent; fsub = n; } else { fcat = n; fsub = ''; }
     setType(ftype);
