@@ -74,7 +74,7 @@ const CC_ACCOUNT = 'CC BCA';
 // Transfer myBCA ke rekening sendiri: 4 digit terakhir rekening tujuan → dompet di Duitku
 const OWN_ACCOUNTS = { '0844': 'Tabungan', '4321': 'BCA' };
 const SINARMAS_ACCOUNT = 'Sinarmas';
-const SINARMAS_APP_LIVE = false;            // email SimobiPlus (QRIS & transfer): false = cuma muncul di tes
+const SINARMAS_APP_LIVE = true;             // email SimobiPlus (QRIS & transfer) ikut dicatat
 const SINARMAS_LIVE = true;                 // email transfer masuk Sinarmas (gaji XLSMART) ikut dicatat
 const CC_LIVE = true;                       // email kartu kredit ikut dicatat ke CC BCA
 // [pola merchant, kategori, sub kategori, catatan]. Sub 'MEAL' = Pagi/Siang/Malam sesuai jam; catatan kosong = nama merchant.
