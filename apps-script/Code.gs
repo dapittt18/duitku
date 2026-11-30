@@ -72,8 +72,9 @@ const BCA_SINCE = '2026-10-27T00:00:00';   // email sebelum ini gak dicatat
 const NEED_CHECK = 'Perlu dicek';           // kategori buat merchant yang belum dikenal
 const CC_ACCOUNT = 'CC BCA';
 // Transfer myBCA ke rekening sendiri: 4 digit terakhir rekening tujuan → dompet di Duitku
-const OWN_ACCOUNTS = { '0844': 'Tabungan' };
+const OWN_ACCOUNTS = { '0844': 'Tabungan', '4321': 'BCA' };
 const SINARMAS_ACCOUNT = 'Sinarmas';
+const SINARMAS_APP_LIVE = false;            // email SimobiPlus (QRIS & transfer): false = cuma muncul di tes
 const SINARMAS_LIVE = true;                 // email transfer masuk Sinarmas (gaji XLSMART) ikut dicatat
 const CC_LIVE = true;                       // email kartu kredit ikut dicatat ke CC BCA
 // [pola merchant, kategori, sub kategori, catatan]. Sub 'MEAL' = Pagi/Siang/Malam sesuai jam; catatan kosong = nama merchant.
@@ -183,6 +184,29 @@ function parseSinarmas_(text) {
            category: 'Gajian', subcategory: '', note: 'Gaji XLSMART', kind };
 }
 
+// Email SimobiPlus (qris-transaction@ / transaction@banksinarmas.com): label di satu baris, nilainya di baris berikutnya.
+const nextField_ = (text, label) => {
+  const lines = String(text).split('\n').map(l => decodeHtml_(l).replace(/\|/g, ' ').replace(/^#+\s*/, '').trim()).filter(Boolean);
+  const i = lines.findIndex(l => l.toLowerCase() === label.toLowerCase());
+  return i >= 0 && i + 1 < lines.length ? lines[i + 1] : '';
+};
+// "Pembayaran berhasil!" (QRIS) → pengeluaran Sinarmas. "Transfer berhasil!" ke rekening sendiri → transfer antar dompet.
+function parseSinarmasApp_(text) {
+  const qris = /pembayaran berhasil/i.test(text), tf = /transfer berhasil/i.test(text);
+  if (!qris && !tf) return null;
+  const w = nextField_(text, 'Tanggal transaksi').match(/(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{4}),?\s+(\d{2}:\d{2}:\d{2})/);
+  const mon = w && MONTHS_[w[2].toLowerCase()];
+  const amount = toAmount_(nextField_(text, qris ? 'Total pembayaran' : 'Total') || nextField_(text, 'Nominal'));
+  const to = nextField_(text, 'Dibayarkan ke');
+  if (!mon || !amount || !to) return null;
+  const date = w[3] + '-' + ('0' + mon).slice(-2) + '-' + ('0' + w[1]).slice(-2), created_at = date + 'T' + w[4];
+  if (qris) return categorize_({ date, created_at, amount, merchant: to.split(' - ')[0].trim(), account: SINARMAS_ACCOUNT });
+  const own = /^MICHAEL DAVID\b/i.test(to) && OWN_ACCOUNTS[to.replace(/\D/g, '').slice(-4)];
+  if (!own) return { skip: 'Transfer Sinarmas → ' + to.split(' - ')[0] };
+  return { date, created_at, amount, merchant: 'Transfer ke ' + own, account: SINARMAS_ACCOUNT,
+           type: 'transfer', to: own, category: '', subcategory: '', note: '' };
+}
+
 function htmlText_(html) {
   return html.replace(/<br\s*\/?>|<\/(p|div|tr|td|th|li)>/gi, '\n').replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/g, ' ').replace(/&amp;/g, '&').replace(/[ \t]+/g, ' ');
@@ -265,6 +289,7 @@ function syncBcaEmails(dryRun) {
   read('from:bca@bca.co.id subject:"Internet Transaction Journal"', parseBcaQris_, () => false);
   if (CC_LIVE || dryRun) read('from:kartukreditbca@bca.co.id subject:"Credit Card Transaction Notification"', parseBcaCC_, () => false);
   if (SINARMAS_LIVE || dryRun) read('from:noreply.care@banksinarmas.com', parseSinarmas_, () => false);
+  if (SINARMAS_APP_LIVE || dryRun) read('from:(qris-transaction@banksinarmas.com OR transaction@banksinarmas.com)', parseSinarmasApp_, () => false);
   items.sort((a, b) => a.t.created_at.localeCompare(b.t.created_at));
 
   const props = PropertiesService.getScriptProperties();
