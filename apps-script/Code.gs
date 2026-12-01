@@ -89,6 +89,8 @@ const MERCHANT_RULES = [
   [/netflix/i, 'Tagihan', 'Netflix', 'Netflix'],
   [/vidio/i, 'Tagihan', 'Vidio', 'Vidio'],
   [/ohaio/i, 'Jajan', 'Kopi', 'OHAIO'],
+  [/buana bakery/i, 'Jajan', 'Kopi', 'Buana Bakery'],
+  [/fmi\s*cyber/i, 'Food', 'Malam', 'FMI Cyber'],
   [/tiket\.?com|traveloka/i, 'Travel', '', ''],
   [/\btuku\b/i, 'Jajan', 'Kopi', 'Tuku'],
   [/tianlala/i, 'Food', 'Malam', 'Tianlala'],
