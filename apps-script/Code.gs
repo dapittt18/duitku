@@ -90,7 +90,17 @@ const MERCHANT_RULES = [
   [/vidio/i, 'Tagihan', 'Vidio', 'Vidio'],
   [/ohaio/i, 'Jajan', 'Kopi', 'OHAIO'],
   [/buana bakery/i, 'Jajan', 'Kopi', 'Buana Bakery'],
-  [/fmi\s*cyber/i, 'Food', 'Malam', 'FMI Cyber'],
+  [/fmi\s*cyber|familymart/i, 'Food', 'Malam', ''],
+  [/sbux|cotti|starling/i, 'Jajan', 'Kopi', ''],
+  [/drink\s*&\s*chill/i, 'Food', 'Siang', ''],
+  [/itemku/i, 'TopUp', 'Claude', 'Itemku'],
+  [/gopaylinking/i, 'Tagihan', 'Admin', 'GoPay linking'],
+  [/jpcc/i, 'Gereja', '', 'JPCC'],
+  [/bluebird/i, 'Transportation', 'Ojek Online', ''],
+  [/\bshell\b|pertamina/i, 'Kendaraan', 'Bensin Motor', ''],
+  [/\bpuma\b/i, 'Belanja', '', ''],
+  [/gorengan|aneka kue|porotato|bakery|krispy|bonbon|insight unlimited/i, 'Jajan', 'Kecil', ''],
+  [/waroeng|kedai|bistro|food city|\bsop\b|nasgor|suwe ora jamu|rusty rabbit|kooma/i, 'Food', 'MEAL', ''],
   [/tiket\.?com|traveloka/i, 'Travel', '', ''],
   [/\btuku\b/i, 'Jajan', 'Kopi', 'Tuku'],
   [/tianlala/i, 'Food', 'Malam', 'Tianlala'],
@@ -122,6 +132,8 @@ function categorize_(t) {
     : MERCHANT_RULES.find(r => r[0].test(t.merchant));
   t.category = rule ? rule[1] : NEED_CHECK;
   t.subcategory = !rule ? '' : rule[2] === 'MEAL' ? meal : rule[2];
+  // jajan kecil di atas 20rb itu udah makan, sesuai jamnya
+  if (t.category === 'Jajan' && t.subcategory === 'Kecil' && t.amount > 20000) { t.category = 'Food'; t.subcategory = meal; }
   t.note = rule && rule[3] ? rule[3] : t.merchant;
   return t;
 }
