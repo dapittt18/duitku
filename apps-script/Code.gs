@@ -74,6 +74,9 @@ const CC_ACCOUNT = 'CC BCA';
 // Transfer myBCA ke rekening sendiri: 4 digit terakhir rekening tujuan → dompet di Duitku
 const OWN_ACCOUNTS = { '0844': 'Tabungan', '4321': 'BCA' };
 const SINARMAS_ACCOUNT = 'Sinarmas';
+// Transfer ke orang lain (bukan rekening sendiri) → pengeluaran 'Transferan Temen', mulai dari waktu ini
+const FRIEND_TF_CATEGORY = 'Transferan Temen';
+const FRIEND_TF_SINCE = '2026-12-08T22:43:00';
 const SINARMAS_APP_LIVE = true;             // email SimobiPlus (QRIS & transfer) ikut dicatat
 const SINARMAS_LIVE = true;                 // email transfer masuk Sinarmas (gaji XLSMART) ikut dicatat
 const CC_LIVE = true;                       // email kartu kredit ikut dicatat ke CC BCA
@@ -160,9 +163,11 @@ function parseBcaQris_(text) {
   // transfer ke rekening BCA sendiri (mis. Tabungan) → transfer antar dompet
   if (/transfer to bca account/i.test(type)) {
     const to = OWN_ACCOUNTS[field_(text, 'Beneficiary Account').replace(/\D/g, '').slice(-4)];
-    const amount = toAmount_(field_(text, 'Transfer Amount'));
-    if (!to) return { skip: type + ' → ' + (field_(text, 'Beneficiary Name') || '?') };
-    if (!date || !amount) return null;
+    const amount = toAmount_(field_(text, 'Transfer Amount')), name = field_(text, 'Beneficiary Name') || '?';
+    if (!date || !amount) return to ? null : { skip: type + ' → ' + name };
+    if (!to) return date + 'T' + w[4] < FRIEND_TF_SINCE ? { skip: type + ' → ' + name }
+      : { date, created_at: date + 'T' + w[4], amount, merchant: name, account: BCA_ACCOUNT,
+          category: FRIEND_TF_CATEGORY, subcategory: '', note: name };
     return { date, created_at: date + 'T' + w[4], amount, merchant: 'Transfer ke ' + to, account: BCA_ACCOUNT,
              type: 'transfer', to, category: '', subcategory: '', note: '' };
   }
@@ -216,7 +221,9 @@ function parseSinarmasApp_(text) {
   const date = w[3] + '-' + ('0' + mon).slice(-2) + '-' + ('0' + w[1]).slice(-2), created_at = date + 'T' + w[4];
   if (qris) return categorize_({ date, created_at, amount, merchant: to.split(' - ')[0].trim(), account: SINARMAS_ACCOUNT });
   const own = /^MICHAEL DAVID\b/i.test(to) && OWN_ACCOUNTS[to.replace(/\D/g, '').slice(-4)];
-  if (!own) return { skip: 'Transfer Sinarmas → ' + to.split(' - ')[0] };
+  if (!own) return created_at < FRIEND_TF_SINCE ? { skip: 'Transfer Sinarmas → ' + to.split(' - ')[0] }
+    : { date, created_at, amount: toAmount_(nextField_(text, 'Nominal')) || amount, merchant: to.split(' - ')[0].trim(),
+        account: SINARMAS_ACCOUNT, category: FRIEND_TF_CATEGORY, subcategory: '', note: to.split(' - ')[0].trim() };
   // yang pindah ke rekening tujuan = Nominal; selisih Total - Nominal = biaya admin (pengeluaran terpisah)
   const nominal = toAmount_(nextField_(text, 'Nominal')) || amount, fee = Math.max(0, amount - nominal);
   return { date, created_at, amount: nominal, fee, merchant: 'Transfer ke ' + own, account: SINARMAS_ACCOUNT,
