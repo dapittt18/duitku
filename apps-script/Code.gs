@@ -217,7 +217,9 @@ function parseSinarmasApp_(text) {
   if (qris) return categorize_({ date, created_at, amount, merchant: to.split(' - ')[0].trim(), account: SINARMAS_ACCOUNT });
   const own = /^MICHAEL DAVID\b/i.test(to) && OWN_ACCOUNTS[to.replace(/\D/g, '').slice(-4)];
   if (!own) return { skip: 'Transfer Sinarmas → ' + to.split(' - ')[0] };
-  return { date, created_at, amount, merchant: 'Transfer ke ' + own, account: SINARMAS_ACCOUNT,
+  // yang pindah ke rekening tujuan = Nominal; selisih Total - Nominal = biaya admin (pengeluaran terpisah)
+  const nominal = toAmount_(nextField_(text, 'Nominal')) || amount, fee = Math.max(0, amount - nominal);
+  return { date, created_at, amount: nominal, fee, merchant: 'Transfer ke ' + own, account: SINARMAS_ACCOUNT,
            type: 'transfer', to: own, category: '', subcategory: '', note: '' };
 }
 
@@ -275,6 +277,10 @@ function planBcaSync_(items, existing, refundsDone, ignored, manual) {
     if (manual.some(r => r.account === (t.account || BCA_ACCOUNT) && r.date === t.date && r.type === (t.type || 'expense') && Number(r.amount) === t.amount))
       return log.push(tag(t) + '  =  udah ada catatan manual, gak dicatat');
     add.push([Utilities.getUuid(), t.date, t.type || 'expense', t.amount, t.account || BCA_ACCOUNT, t.to || '', t.category, t.note, t.created_at, t.subcategory, 'gmail:' + id + '|' + t.merchant]);
+    if (t.fee) {
+      add.push([Utilities.getUuid(), t.date, 'expense', t.fee, t.account, '', 'Tagihan', 'Biaya transfer', t.created_at, 'Admin', 'gmail:' + id + '#fee|' + t.merchant]);
+      log.push(tag(t) + '  +  biaya admin Rp' + t.fee + '  →  Tagihan › Admin');
+    }
     log.push(tag(t) + '  →  ' + (t.type === 'transfer' ? 'Transfer ' + t.account + ' → ' + t.to
       : (t.type === 'income' ? '+ pemasukan ' + t.account + ' · ' : '') + t.category + (t.subcategory ? ' › ' + t.subcategory : '')));
   });
