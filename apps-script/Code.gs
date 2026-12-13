@@ -171,6 +171,13 @@ function parseBcaQris_(text) {
     return { date, created_at: date + 'T' + w[4], amount, merchant: 'Transfer ke ' + to, account: BCA_ACCOUNT,
              type: 'transfer', to, category: '', subcategory: '', note: '' };
   }
+  // tarik tunai (Cardless - Withdraw Cash) → untuk sekarang selalu Gajian Mama
+  if (/withdraw cash/i.test(type)) {
+    const amount = toAmount_(field_(text, 'Amount'));
+    if (!date || !amount) return null;
+    return { date, created_at: date + 'T' + w[4], amount, merchant: 'Tarik tunai', account: BCA_ACCOUNT,
+             category: 'Gajian Mama', subcategory: '', note: 'Tarik tunai' };
+  }
   // bayar tagihan kartu kredit BCA dari myBCA → transfer BCA → CC BCA (belanjaannya udah kecatat waktu gesek)
   if (/credit card/i.test(type)) {
     const amount = toAmount_(field_(text, 'Total Payment'));
@@ -321,7 +328,7 @@ function syncBcaEmails(dryRun) {
     items.push({ id: m.getId(), refund: isRefund(m), t });
   }));
   read('from:PasporBCA@klikbca.com (subject:BERHASIL OR subject:"Pengembalian Dana")', parseBcaDebit_, m => /Pengembalian Dana/i.test(m.getSubject()));
-  read('from:bca@bca.co.id subject:"Internet Transaction Journal"', parseBcaQris_, () => false);
+  read('from:bca@bca.co.id (subject:"Internet Transaction Journal" OR subject:"Cash Withdrawal Successful")', parseBcaQris_, () => false);
   if (CC_LIVE || dryRun) read('from:kartukreditbca@bca.co.id subject:"Credit Card Transaction Notification"', parseBcaCC_, () => false);
   if (SINARMAS_LIVE || dryRun) read('from:noreply.care@banksinarmas.com', parseSinarmas_, () => false);
   if (SINARMAS_APP_LIVE || dryRun) read('from:(qris-transaction@banksinarmas.com OR transaction@banksinarmas.com)', parseSinarmasApp_, () => false);
