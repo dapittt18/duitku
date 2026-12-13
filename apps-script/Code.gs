@@ -211,7 +211,8 @@ const nextField_ = (text, label) => {
 };
 // "Pembayaran berhasil!" (QRIS) → pengeluaran Sinarmas. "Transfer berhasil!" ke rekening sendiri → transfer antar dompet.
 function parseSinarmasApp_(text) {
-  const qris = /pembayaran berhasil/i.test(text), tf = /transfer berhasil/i.test(text);
+  // transfer online: "Transfer berhasil!"; transfer SKN/antarbank: "Dana sudah didebit & diteruskan ke jaringan SKN"
+  const qris = /pembayaran berhasil/i.test(text), tf = /transfer berhasil|dana sudah didebit|diteruskan ke jaringan/i.test(text);
   if (!qris && !tf) return null;
   const w = nextField_(text, 'Tanggal transaksi').match(/(\d{1,2})\s+([A-Za-z]{3})\w*\s+(\d{4}),?\s+(\d{2}:\d{2}:\d{2})/);
   const mon = w && MONTHS_[w[2].toLowerCase()];
