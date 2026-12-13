@@ -171,6 +171,13 @@ function parseBcaQris_(text) {
     return { date, created_at: date + 'T' + w[4], amount, merchant: 'Transfer ke ' + to, account: BCA_ACCOUNT,
              type: 'transfer', to, category: '', subcategory: '', note: '' };
   }
+  // bayar tagihan kartu kredit BCA dari myBCA → transfer BCA → CC BCA (belanjaannya udah kecatat waktu gesek)
+  if (/credit card/i.test(type)) {
+    const amount = toAmount_(field_(text, 'Total Payment'));
+    if (!date || !amount) return null;
+    return { date, created_at: date + 'T' + w[4], amount, merchant: 'Bayar CC BCA', account: BCA_ACCOUNT,
+             type: 'transfer', to: CC_ACCOUNT, category: '', subcategory: '', note: 'Bayar tagihan CC' };
+  }
   const merchant = /qris/i.test(type) ? field_(text, 'Payment to')
     : /virtual account/i.test(type) ? field_(text, 'Company/Product Name') : '';
   if (!merchant) return { skip: type || '?' };
